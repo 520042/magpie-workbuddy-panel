@@ -140,3 +140,9 @@ test/                        node --test
 - 与已装 `wbkit` / `magpie-workbuddy-plus` / `magpie-workbuddy-tasks` 功能有重叠：本插件 `auto*` 默认关闭；若要由本插件接管定时任务，请停用其它插件或关闭它们的自动开关，避免重复签到/旅行/任务。
 - 后台 daemon 为 detached 进程；若 magpie 重启宿主时把它一并结束，下次插件加载会自动重新拉起（状态已持久化）。
 - 上游为逆向接口，随时可能变化；原仓库已停止维护（2026-10-21）。
+
+## 更新流程（自用）
+
+1. 本地改代码 → `git add -A && git commit -m "..."`
+2. 推到 GitHub（`git push`）
+3. magpie **Plugins** 页点该插件的 **Update**，或 `magpie plugin update`（已开 autoupdate 时会自动拉取）
