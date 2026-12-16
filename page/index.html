@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkBuddy 面板</title>
+<link rel="stylesheet" href="app.css">
+<script src="_magpie/bridge.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icon.svg" alt="" width="22" height="22">
+    <strong>WorkBuddy 面板</strong>
+    <span id="ver" class="muted"></span>
+  </div>
+  <div class="top-right">
+    <span id="gen" class="muted"></span>
+    <button id="refresh" class="btn ghost" type="button">刷新</button>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-view="accounts" class="tab on" type="button">账号池</button>
+  <button data-view="usage" class="tab" type="button">用量</button>
+  <button data-view="packages" class="tab" type="button">积分构成</button>
+  <button data-view="taskscenter" class="tab" type="button">任务中心</button>
+  <button data-view="models" class="tab" type="button">模型</button>
+  <button data-view="config" class="tab" type="button">配置</button>
+  <button data-view="logs" class="tab" type="button">日志</button>
+</nav>
+<div id="pending" class="pending" hidden></div>
+<main id="view" class="view">
+  <p class="muted">正在加载快照…</p>
+</main>
+<footer class="foot">
+  <span class="muted">快照由插件后台服务写入 page/data.js；按钮动作经 magpie.options 请求通道执行。</span>
+</footer>
+<script src="bootstrap.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

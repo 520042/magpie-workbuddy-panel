@@ -1,0 +1,73 @@
+{
+  "name": "magpie-workbuddy-panel",
+  "version": "0.2.0",
+  "description": "WorkBuddy 的 magpie 插件：provider（登录/请求管线/模型/积分/签到/搜索）+ 成长任务引擎 + 管理面板",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib",
+    "page",
+    "!page/data.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "opencode-plugin",
+    "workbuddy",
+    "codebuddy"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "magpie": {
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzI0Njc0RiIvPjxwYXRoIGQ9Ik0xNiA5aC00LjVBNC41IDQuNSAwIDAgMCA3IDEzLjV2NkE0LjUgNC41IDAgMCAwIDExLjUgMjRoOGE0LjUgNC41IDAgMCAwIDQuNS00LjVWMTdNMTIuNSAxNXYyTTE4LjUgMTV2Mk0yMyA2djhtLTQtNGg4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMi4yIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L3N2Zz4K",
+    "compactInstalledRow": true,
+    "page": {
+      "title": "WorkBuddy Panel",
+      "titles": {
+        "zh": "WorkBuddy 面板",
+        "en": "WorkBuddy Panel"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg"
+    },
+    "permissions": [
+      "usage:summary",
+      "usage:day",
+      "providers:list"
+    ],
+    "options": {
+      "promptMode": "custom",
+      "promptText": "",
+      "hiddenModels": "",
+      "daemonPort": 47863,
+      "autoActivity": false,
+      "activityHours": "10",
+      "autoTravel": false,
+      "travelHours": "9,21",
+      "autoGrowth": false,
+      "growthHours": "1",
+      "autoKeepalive": false,
+      "keepaliveHours": "22",
+      "autoBlackcat": false,
+      "blackcatHours": "23",
+      "autoCompensation": false,
+      "compensationHours": "9,21",
+      "autoSweep": false,
+      "sweepHours": "9"
+    },
+    "name": "WorkBuddy Panel",
+    "summary": {
+      "zh": "WorkBuddy 插件：provider（登录/请求管线/模型/积分/签到/搜索）+ 成长任务引擎 + 7 视图管理面板。",
+      "en": "WorkBuddy provider (sign-in, request pipeline, models, credits, check-in, search) + growth-task engine + a 7-view panel."
+    }
+  }
+}
