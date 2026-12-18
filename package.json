@@ -1,6 +1,6 @@
 {
   "name": "magpie-workbuddy-panel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "WorkBuddy 的 magpie 插件：provider（登录/请求管线/模型/积分/签到/搜索）+ 成长任务引擎 + 管理面板",
   "type": "module",
   "main": "./index.mjs",

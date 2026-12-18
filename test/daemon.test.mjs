@@ -27,7 +27,7 @@ test("daemon: ping / status / action / snapshot", async () => {
       } catch { /* retry */ }
     }
     assert.ok(ping?.ok, "daemon should answer ping");
-    assert.equal(ping.version, "0.2.0");
+    assert.equal(ping.version, "0.2.1");
 
     const st = await (await fetch(`http://127.0.0.1:${port}/api/status`)).json();
     assert.equal(st.ok, true);
