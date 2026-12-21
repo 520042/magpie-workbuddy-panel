@@ -124,7 +124,15 @@ workbuddy-bridge/
 ```bash
 ls bridge/bin/
 # wb2api.exe        16MB   上游 v2026.12.19.1002（windows-amd64）
-# manifest.json           它的来源、sha256、同步时间
+# wb2api            16MB   上游 v2026.12.19.1002（linux-amd64）
+# manifest.json           版本 / sha256 / 来源 release / 同步时间
+```
+
+目前入库了 **windows-amd64** 和 **linux-amd64** 两个平台。
+macOS 需要的话自己跑一句：
+
+```bash
+node bridge/tools/sync-binary.mjs --sync --platform darwin-arm64   # 或 darwin-amd64
 ```
 
 同步与更新：
@@ -137,6 +145,10 @@ node bridge/tools/sync-binary.mjs --sync     # 有新版就下载替换
 或者干脆不管它 —— `.github/workflows/sync-binary.yml` 每天自动检查，
 上游发新 release 就自动拉下来提交进 `bridge/bin/`。你 `magpie plugin update`
 之后拿到的就是新的。
+
+> **注意**：只入库了当前需要的平台。CI 在别的平台跑测试时会
+> `SKIP` 掉「自带二进制」相关断言（不算失败），因为 `magpie plugin add`
+> 只会给当前平台用。
 
 > 二进制名是 **`wb2api.exe`**（上游资产 `wb2api-panel-<ver>-<os>-<arch>.zip`
 > 解压后的名字），不是 `workbuddy2api.exe`。插件两个名字都认。

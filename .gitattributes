@@ -13,3 +13,7 @@ bridge/bin/**  binary
 *.exe          binary
 *.zip          binary
 *.tar.gz       binary
+
+# Git 不记「可执行位」以外的东西，但至少保证 Linux/macOS 那份被标成可执行，
+# 检出后能直接 chmod 到位（配合下面 release 里的 755）。
+bridge/bin/wb2api  binary

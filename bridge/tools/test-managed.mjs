@@ -250,33 +250,39 @@ async function main() {
   }
 
   console.log("\n=== 7. 找不到二进制时的报错可读 ===");
-  // ⚠️ bridge/bin/ 现在**真的躺着**上游二进制（随插件分发）。
-  // findBinary 的第 2 顺位就是它，所以只清 PATH 是不够的 —— 必须把
-  // 插件自带的那个临时挪开，才能构造出「一个都找不到」的环境。
-  // 用 try/finally 保证无论断言怎么挂都会挪回来。
-  const bundled = path.join(HERE, "..", "bin", BIN_STEMS[0] + (process.platform === "win32" ? ".exe" : ""));
-  const parked = `${bundled}.parked`;
-  let moved = false;
-  try {
-    if (fs.existsSync(bundled)) {
-      fs.renameSync(bundled, parked);
-      moved = true;
+  // ⚠️ bridge/bin/ 里现在躺着上游二进制（随插件分发），而且**多平台并存**：
+  // Windows 上 wb2api.exe 和 wb2api 都在，后者是 Linux 那份。
+  // 只移开本平台那个不够 —— findBinary 会把 Linux 那份也认出来，
+  // 「一个都找不到」这个场景就构造不出来（实测踩到：出现 3 项失败）。
+  // 所以把 bin/ 里所有候选统统临时挪走，测完再挪回来。
+  const binDir = path.join(HERE, "..", "bin");
+  const parkedFiles = [];
+  for (const name of fs.existsSync(binDir) ? fs.readdirSync(binDir) : []) {
+    if (name === "manifest.json" || name.endsWith(".parked")) continue;
+    const from = path.join(binDir, name);
+    const to = `${from}.parked`;
+    try {
+      fs.renameSync(from, to);
+      parkedFiles.push({ from, to });
+    } catch {
+      /* 挪不动就跳过，不误报 */
     }
-  } catch {
-    /* 挪不动就跳过场景 7，不误报 */
   }
 
   const rt3 = getManagedRuntime({ directory: WORK }, {
     dataDir: path.join(WORK, "data3"),
     binaryPath: path.join(WORK, "nope", "wb2api.exe"),
   });
-  // 把 PATH 与猜测目录都清掉，强制走"找不到"分支
+  // 把 PATH 与猜测目录都清掉，强制走「找不到」分支。
+  // HOME 也要清：Linux 上 guessDirs() 用的是 HOME，不清会扫到真实家目录。
   const oldPath = process.env.PATH;
   const oldLocal = process.env.LOCALAPPDATA;
-  const oldHome = process.env.USERPROFILE;
+  const oldUser = process.env.USERPROFILE;
+  const oldHome = process.env.HOME;
   process.env.PATH = "";
   process.env.LOCALAPPDATA = "";
   process.env.USERPROFILE = path.join(WORK, "nohome");
+  process.env.HOME = path.join(WORK, "nohome");
   let msg = "";
   try {
     await rt3.ensure();
@@ -285,31 +291,41 @@ async function main() {
   }
   process.env.PATH = oldPath;
   process.env.LOCALAPPDATA = oldLocal;
-  process.env.USERPROFILE = oldHome;
-  // 还原自带的二进制
-  if (moved) {
+  process.env.USERPROFILE = oldUser;
+  if (oldHome === undefined) delete process.env.HOME;
+  else process.env.HOME = oldHome;
+
+  // 无论断言怎么挂，二进制都要挪回来
+  for (const { from, to } of parkedFiles) {
     try {
-      fs.renameSync(parked, bundled);
+      fs.renameSync(to, from);
     } catch (e) {
-      console.error(`  ⚠️ 二进制没还原成功，请手动把 ${parked} 改回 ${bundled}：${e.message}`);
+      console.error(`  ⚠️ 没还原 ${to} → ${from}：${e.message}（请手动改回）`);
     }
   }
 
-  if (!moved && fs.existsSync(bundled)) {
-    // 极端情况：文件在但挪不动（只读/占用）——这个场景测不了，明确说一声
-    console.log("  SKIP  bridge/bin/ 里的二进制挪不动，跳过本场景");
-  } else {
-    check("抛错而不是静默失败", msg.length > 0);
-    check("错误里说明了放哪", /bin|PATH|binaryPath/.test(msg), msg.split("\n")[0]);
-    check("错误里列出了找过的位置", /找过的地方/.test(msg));
-    check("错误里提到了上游的二进制名 wb2api", /wb2api/.test(msg));
-  }
+  check("抛错而不是静默失败", msg.length > 0);
+  check("错误里说明了放哪", /bin|PATH|binaryPath/.test(msg), msg.split("\n")[0]);
+  check("错误里列出了找过的位置", /找过的地方/.test(msg));
+  check("错误里提到了上游的二进制名 wb2api", /wb2api/.test(msg));
 
   console.log("\n=== 8. 自带二进制能被 findBinary 认出来 ===");
-  const found = findBinary({});
-  check("找到了二进制", Boolean(found.path), found.path || "(无)");
-  check("来源是插件目录 bin/", found.from === "插件目录 bin/", found.from);
-  check("文件名是 wb2api 系", /wb2api/.test(path.basename(found.path || "")), path.basename(found.path || ""));
+  // 跨平台提醒：仓库里只会为本平台同步二进制。别的平台跑 CI 时找不到
+  // 是正常的（`magpie plugin add` 只给当前平台用），所以跳过而不是失败。
+  const bundledName = BIN_STEMS[0] + (process.platform === "win32" ? ".exe" : "");
+  if (!fs.existsSync(path.join(binDir, bundledName))) {
+    console.log(`  SKIP  本平台（${process.platform}）的 ${bundledName} 还没同步进 bridge/bin/`);
+    console.log(`        如需纳入：node bridge/tools/sync-binary.mjs --sync`);
+  } else {
+    const found = findBinary({});
+    check("找到了二进制", Boolean(found.path), found.path || "(无)");
+    check("来源是插件目录 bin/", found.from === "插件目录 bin/", found.from);
+    check(
+      "文件名是本平台那个（不是别平台的）",
+      path.basename(found.path || "") === bundledName,
+      path.basename(found.path || ""),
+    );
+  }
 
   console.log(`\n=== 结果：${pass} 通过 / ${fail} 失败 ===`);
   process.exit(fail ? 1 : 0);
