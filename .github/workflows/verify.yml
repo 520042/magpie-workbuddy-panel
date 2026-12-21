@@ -1,0 +1,106 @@
+name: 插件自检
+
+# 每次 push / PR 跑一遍，防止推坏代码。
+# 没有网关也能跑：test-hooks 用内置模拟服务，网关离线路径也在断言范围内。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bridge/**"
+      - "tools/**"
+      - ".github/workflows/verify.yml"
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "tools/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 语法检查
+        run: |
+          for f in bridge/index.mjs tools/*.mjs; do
+            echo "check $f"
+            node --check "$f"
+          done
+
+      - name: 钩子断言测试
+        # test-hooks 自带模拟网关（tools 里不需要额外起服务时，
+        # 默认连 127.0.0.1:17864；CI 里没这个服务，所以先起一个最小的）
+        run: |
+          cat > /tmp/mock.mjs <<'EOF'
+          import http from "node:http";
+          const accounts = [
+            { uid:"u_a", nickname:"A", credits:2340, credits_total:3000, realm:"cn" },
+            { uid:"u_b", nickname:"B", credits:1880, credits_total:2000, realm:"cn" },
+            { uid:"u_c", nickname:"C", credits:1200, credits_total:2000, realm:"global" },
+          ];
+          const available = accounts.reduce((s,a)=>s+a.credits,0);
+          const quota = accounts.reduce((s,a)=>s+a.credits_total,0);
+          const by_realm = {};
+          for (const a of accounts) {
+            by_realm[a.realm] ??= { available:0, snapshot:0, quota:0 };
+            by_realm[a.realm].available += a.credits;
+            by_realm[a.realm].quota += a.credits_total;
+          }
+          http.createServer((req,res)=>{
+            const send=o=>{res.setHeader("content-type","application/json");res.end(JSON.stringify(o))};
+            if(req.url==="/healthz") return send({configured:true,total:3,healthy:3});
+            if(req.url==="/status") return send({accounts,credits:{available,snapshot:available,quota,by_realm}});
+            if(req.url==="/v1/models") return send({object:"list",data:[
+              {id:"deepseek-v4.1-flash",context_window:200000,max_tokens:8192,tool_call:true},
+            ]});
+            res.statusCode=404; send({});
+          }).listen(17864,"127.0.0.1",()=>console.log("mock up"));
+          EOF
+          node /tmp/mock.mjs &
+          sleep 1.5
+          node tools/test-hooks.mjs http://127.0.0.1:17864 testkey
+
+      - name: 积分窗口形状回归
+        # 专门盯住「used+limit 缺 amount 导致进度条显示 0%」这个坑别再犯
+        run: |
+          cat > /tmp/shape.mjs <<'EOF'
+          import http from "node:http";
+          http.createServer((req,res)=>{
+            const send=o=>{res.setHeader("content-type","application/json");res.end(JSON.stringify(o))};
+            if(req.url==="/healthz") return send({ok:true});
+            if(req.url==="/status") return send({
+              accounts:[{uid:"u",credits:5420,credits_total:7000,realm:"cn"}],
+              credits:{available:5420,snapshot:5420,quota:7000,by_realm:{cn:{available:5420,snapshot:5420,quota:7000}}},
+            });
+            if(req.url==="/v1/models") return send({data:[{id:"m",context_window:1000,max_tokens:100}]});
+            send({});
+          }).listen(17865,"127.0.0.1");
+          EOF
+          node /tmp/shape.mjs &
+          sleep 1.5
+          node -e '
+            const assert = require("node:assert");
+            (async () => {
+              const { default: factory } = await import("./bridge/index.mjs");
+              const hooks = await factory({ directory: process.cwd() }, {});
+              const getAuth = async () => ({ type: "api", key: "http://127.0.0.1:17865 k" });
+              const u = await hooks.auth.usage(getAuth);
+              const total = u.windows.find(w => w.name === "总积分");
+              assert.ok(total, "缺少总积分窗口");
+              assert.strictEqual(typeof total.amount, "number", "总积分必须有 amount（分子），否则进度条显示 0%");
+              assert.strictEqual(typeof total.limit, "number", "总积分必须有 limit（分母）");
+              assert.ok(!total.used || total.amount, "不能只给 used 不给 amount");
+              console.log("✓ 积分窗口形状正确：amount=" + total.amount + " limit=" + total.limit);
+            })().catch(e => { console.error("✗ " + e.message); process.exit(1); });
+          '

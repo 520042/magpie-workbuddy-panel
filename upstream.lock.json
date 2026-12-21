@@ -1,0 +1,60 @@
+{
+  "$comment": "上游契约基线。每个条目 = 插件依赖的一个上游事实。blob 变了 = 对应适配器要复核。由 tools/check-upstream.mjs 校验，勿手改 sha。",
+  "lockedAt": "2026-12-21T14:59:09.000Z",
+  "sources": {
+    "workbuddy2api": {
+      "repo": "misakano7545/workbuddy2api-panel",
+      "url": "https://github.com/misakano7545/workbuddy2api-panel.git",
+      "license": "MIT",
+      "head": "33505d9b16614e568507ac622f3aec264ba20b6b",
+      "headAt": "2026-12-21T22:45:43+08:00",
+      "role": "桥接目标。插件不碰它的代码，只按 HTTP 接口形状消费：/status 取积分、/v1/models 取模型、/v1/chat/completions 转发、/panel/ 作为原项目入口。"
+    },
+    "miraihub": {
+      "repo": "xiaofan6ya/MiraiHub",
+      "url": "https://github.com/xiaofan6ya/MiraiHub.git",
+      "license": "MIT",
+      "head": "8f81e819a11582b880c372dfc66f6f554f5ba087",
+      "headAt": "2026-12-21T21:31:26+08:00",
+      "role": "积分口径参考。桥接版不依赖它的运行时，只在口径有歧义时（按域拆分、停用号是否计入、quota 语义）当第二意见。"
+    }
+  },
+  "contracts": [
+    {
+      "id": "status-credits",
+      "what": "GET /status 的顶层 credits 块：available / snapshot / quota / by_realm（总积分的数据源，插件侧零计算）",
+      "source": "workbuddy2api",
+      "path": "internal/server/handler.go",
+      "blob": "da72bf5e1d55c8f29b85c3338f06ef448868fdc1",
+      "adapter": "bridge/index.mjs",
+      "impact": "高 —— 字段改名或语义变化，总积分窗口显示不出来或显示成错的值"
+    },
+    {
+      "id": "account-status",
+      "what": "账号 Status 结构：credits / credits_total / realm / disabled / cooling（账号明细窗口与「共 N · 正常 M」文案）",
+      "source": "workbuddy2api",
+      "path": "internal/pool/entry.go",
+      "blob": "34b1d1008894fb3782bcb782648517e01ab77157",
+      "adapter": "bridge/index.mjs",
+      "impact": "中 —— 影响副窗口数字，总积分不受影响"
+    },
+    {
+      "id": "http-routes",
+      "what": "HTTP 路由表：POST /v1/chat/completions、GET /v1/models、GET /status、GET /healthz、/panel/（桥接的唯一依赖面）",
+      "source": "workbuddy2api",
+      "path": "internal/server/handler.go",
+      "blob": "da72bf5e1d55c8f29b85c3338f06ef448868fdc1",
+      "adapter": "bridge/index.mjs",
+      "impact": "高 —— 路径或方法变化，桥接取不到积分/模型，或原项目入口失效"
+    },
+    {
+      "id": "credit-realm-split",
+      "what": "按域拆分的积分口径（cn / global 不同源不能相加）——决定「国内域」「国际域」两个副窗口怎么显示",
+      "source": "miraihub",
+      "path": "admin/platform/workbuddy/routers/proxy.py",
+      "blob": "7894da996661c97735e2bf791259aa55b53fc6a5",
+      "adapter": "bridge/index.mjs",
+      "impact": "中 —— 口径变了会让副窗口误导，总积分数字仍以 /status 为准"
+    }
+  ]
+}

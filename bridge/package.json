@@ -1,0 +1,21 @@
+{
+  "name": "magpie-workbuddy-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "description": "把本机 workbuddy2api 网关桥接为 Magpie 供应商（含积分总览）",
+  "license": "MIT",
+  "magpie": {
+    "name": "WorkBuddy 桥接",
+    "summary": {
+      "zh": "桥接本机 workbuddy2api：模型接入 + 积分总览。原项目保持独立，可自行升级。",
+      "en": "Bridge a local workbuddy2api gateway into Magpie with credit overview."
+    },
+    "maxConcurrency": 3,
+    "options": {
+      "baseURL": "http://127.0.0.1:7863",
+      "apiKey": "test_key",
+      "creditRefreshSec": 300
+    }
+  }
+}

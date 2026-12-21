@@ -2,3 +2,10 @@
 page/data.js
 node_modules/
 *.tmp
+
+# 上游漂移检测的浅克隆缓存（每次运行重新拉，不进版本库）
+.cache/
+drift.json
+drift.md
+pr-body.md
+issue-body.md
