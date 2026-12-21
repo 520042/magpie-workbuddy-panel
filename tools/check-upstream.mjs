@@ -14,7 +14,10 @@
  *   node tools/check-upstream.mjs --bump     # 复核通过后把新 SHA 写回 lock
  *   node tools/check-upstream.mjs --quiet    # 只在有漂移时输出（给 CI / 定时任务）
  *
- * 退出码：0 = 无漂移；1 = 有漂移；2 = 网络/仓库不可达
+ * 退出码：0 = 无漂移（或 --bump 已成功推进基线）；1 = 有漂移 / --bump 被拒绝；2 = 网络/仓库不可达
+ *   --bump 模式下语义不同：它的职责是"把基线推进到远端"，推进成功就该返回 0，
+ *   否则调用方用 `if node check-upstream.mjs --bump; then` 会永远走 else 分支 ——
+ *   明明 bump 成功了却当成失败，PR 永远开不出来。（这是注入假漂移实测踩到的坑。）
  *
  * 原理：用 git ls-remote 取远端 HEAD（不 clone、不落盘），
  * 对比 lock 里记的 head；head 没变则跳过逐文件校验。
@@ -218,11 +221,19 @@ function main() {
     }
     lock.lockedAt = result.checkedAt;
     writeFileSync(LOCK_PATH, JSON.stringify(lock, null, 2) + "\n");
-    console.log(`${C.grn}已把 ${changed.length} 个契约的新 SHA 写回 upstream/upstream.lock.json${C.r}`);
+    console.log(`${C.grn}已把 ${changed.length} 个契约的新 SHA 写回 upstream.lock.json${C.r}`);
     console.log(`${C.yel}别忘了复核这些适配器：${C.r}`);
     for (const d of changed) console.log(`  · ${d.adapter}  ← ${d.source}/${d.path}`);
   }
 
+  // 退出码语义：
+  //   --bump 成功推进基线（或无漂移）→ 0。此时"漂移"已被消化，不是错误。
+  //   --bump 被拒绝（文件消失/读不到）/ 有漂移但没 bump → 1
+  //   网络不可达 → 2
+  if (BUMP && !networkError) {
+    const bad = result.drift.filter((d) => d.state === "error" || d.state === "missing");
+    process.exit(bad.length ? 1 : 0);
+  }
   process.exit(networkError && !result.drift.length ? 2 : result.drift.length ? 1 : 0);
 }
 

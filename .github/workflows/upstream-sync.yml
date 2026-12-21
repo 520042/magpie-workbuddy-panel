@@ -91,7 +91,8 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # 只 bump 能确认的契约；文件消失时 --bump 会拒绝，此时跳过 bump 直接报告
+          # 只 bump 能确认的契约；文件消失时 --bump 会拒绝（退出码 1），此时跳过 bump 直接报告。
+          # --bump 成功推进基线时退出码是 0 —— 它把"漂移"消化掉了，不算失败。
           if node tools/check-upstream.mjs --bump; then
             git checkout -b "$BRANCH"
             git add upstream.lock.json
