@@ -149,7 +149,7 @@ const endpointFor = (auth) => {
 ```
 
 必须给 `amount`（分子）+ `limit`（分母），Magpie 自己算百分比。
-`tools/verify.yml` 里有一条专门的形状回归断言盯这个。
+`.github/workflows/verify.yml` 里有一条专门的形状回归断言盯这个。
 
 ## 7. 自动追上游变化
 
