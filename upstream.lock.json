@@ -1,6 +1,6 @@
 {
   "$comment": "上游契约基线。每个条目 = 插件依赖的一个上游事实。blob 变了 = 对应适配器要复核。由 tools/check-upstream.mjs 校验，勿手改 sha。",
-  "lockedAt": "2026-12-21T14:59:09.000Z",
+  "lockedAt": "2026-12-21T15:06:41.133Z",
   "sources": {
     "workbuddy2api": {
       "repo": "misakano7545/workbuddy2api-panel",
@@ -25,7 +25,7 @@
       "what": "GET /status 的顶层 credits 块：available / snapshot / quota / by_realm（总积分的数据源，插件侧零计算）",
       "source": "workbuddy2api",
       "path": "internal/server/handler.go",
-      "blob": "0000000000000000000000000000000000000000",
+      "blob": "da72bf5e1d55c8f29b85c3338f06ef448868fdc1",
       "adapter": "bridge/index.mjs",
       "impact": "高 —— 字段改名或语义变化，总积分窗口显示不出来或显示成错的值"
     },
