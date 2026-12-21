@@ -1,24 +1,34 @@
-.tmp-preview/
-page/data.js
-node_modules/
-*.tmp
+# 只读参考副本：不进版本库、不进构建产物（仅本地占位，供人工查代码）
+upstream/workbuddy2api-panel/
+upstream/MiraiHub/
+upstream/magpie-our-free-model/
+upstream/
 
-# 上游漂移检测的浅克隆缓存（每次运行重新拉，不进版本库）
+# 漂移检测的对象缓存（每次运行重新拉）
 .cache/
 drift.json
 drift.md
 pr-body.md
 issue-body.md
 
-# 只读参考副本：三方上游源码，本地占位供人工查代码，不进版本库
-upstream/
+# 托管启动的运行时产物
+#
+# ⚠️ 注意 bridge/bin/ 现在**进版本库**（上游二进制随插件一起分发，
+#    用户 `magpie plugin add` 完就能直接用，不用自己去找 release）。
+#    二进制由 bridge/tools/sync-binary.mjs 同步，sha256 记在 bin/manifest.json。
+#    只忽略下载中途的临时文件。
+bridge/bin/*.part
+bridge/bin/*.new
+bridge/bin/*.tmp
 
-# 托管启动的测试产物与用户放二进制的地方
-#   bridge/bin/   用户自己把 workbuddy2api 二进制丢进去（属于本机环境，不进库）
-#   bridge/.tmp/  端到端测试的工作目录（每次跑新建，不清理旧目录）
-bridge/bin/
+# 测试与临时工作目录
 bridge/.tmp/
 .tmp/
+
+# 依赖与构建
+node_modules/
+dist/
+*.log
 
 # 本地敏感物：账号凭据、积分快照、控制台 token
 *.auth.json

@@ -1,0 +1,11 @@
+{
+  "windows-amd64": {
+    "version": "2026.12.19.1002",
+    "tag": "v2026.12.19.1002",
+    "sha256": "3d53acdb315b7c63f99cad3d32f6aee54c078358e84fbf32517fa75260de18cc",
+    "asset": "wb2api-panel-2026.12.19.1002-windows-amd64.zip",
+    "assetSha256": "f818e904914bc381bf6587ea37ce84eae1d0c68ded528c958c681e314bbf9801",
+    "syncedAt": "2026-12-21T16:43:29.011Z",
+    "source": "https://github.com/misakano7545/workbuddy2api-panel/releases/tag/v2026.12.19.1002"
+  }
+}

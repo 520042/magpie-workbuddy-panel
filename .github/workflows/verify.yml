@@ -58,6 +58,49 @@ jobs:
         shell: bash
         run: node bridge/tools/test-managed.mjs
 
+      - name: 自带二进制完整性
+        # bridge/bin/ 里放的是随插件分发上游二进制，最怕的两种情况：
+        #   ① 被 .gitattributes 当文本做了换行转换（exe 直接跑不起来）
+        #   ② manifest 记的 sha256 和实际文件对不上（同步了一半/被手改）
+        # 这条就是盯这两个。
+        shell: bash
+        run: |
+          if [ ! -f bridge/bin/manifest.json ]; then
+            echo "::warning::没有 bridge/bin/manifest.json，跳过（还没同步过二进制）"
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs"), path = require("path"), crypto = require("crypto");
+            const dir = "bridge/bin";
+            const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+            let bad = 0, checked = 0;
+            for (const [plat, info] of Object.entries(m)) {
+              const name = plat.startsWith("windows") ? "wb2api.exe" : "wb2api";
+              const p = path.join(dir, name);
+              if (!fs.existsSync(p)) {
+                console.log(`· ${plat}: 未入库（本平台没同步过，可接受）`);
+                continue;
+              }
+              const size = fs.statSync(p).size;
+              const sha = crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+              checked++;
+              if (sha !== info.sha256) {
+                console.error(`✗ ${name} sha256 不符！`);
+                console.error(`   manifest ${info.sha256}`);
+                console.error(`   实际     ${sha}`);
+                console.error(`   （多半是被 git 当文本做了 CRLF 转换，检查 .gitattributes 里 bridge/bin/** binary）`);
+                bad++;
+              } else if (size < (1 << 20)) {
+                console.error(`✗ ${name} 只有 ${size} 字节，不像是真二进制`);
+                bad++;
+              } else {
+                console.log(`✓ ${name} ${(size / 1048576).toFixed(1)}MB  sha256 ${sha.slice(0, 16)}…  版本 ${info.version}`);
+              }
+            }
+            if (bad) process.exit(1);
+            console.log(`\n检查了 ${checked} 个二进制，全部完好。`);
+          '
+
       - name: 积分窗口形状回归
         # 专门盯住「used+limit 缺 amount 导致进度条显示 0%」这个坑别再犯。
         # 这里手写一个最小服务而不复用 fake-gateway，是让断言的输入完全固定

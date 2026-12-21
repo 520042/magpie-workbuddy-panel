@@ -36,8 +36,31 @@ const LOCK_PRODUCT = "workbuddy2api-bridge";
 /** /healthz 响应体里的 service 字段。对不上就说明端口上是别的服务。 */
 const SERVICE_NAME = "workbuddy2api";
 
-/** 可执行文件名。Windows 带 .exe。 */
-const BIN_NAME = process.platform === "win32" ? "workbuddy2api.exe" : "workbuddy2api";
+/**
+ * 可执行文件可能叫的名字。
+ *
+ * 上游 release 里的资产名是 `wb2api-panel-<ver>-<os>-<arch>.zip`，
+ * 解开后二进制叫 **`wb2api.exe`** —— 不是 `workbuddy2api.exe`。
+ * （2026-12-21 实测 v2026.12.19.1002：zip 内只有 README.md / wb2api.exe / config.example.json）
+ *
+ * 两个名字都认：早期自己 `go build` 出来的人可能重命名成 workbuddy2api，
+ * 而上游发版产物固定是 wb2api。顺序上把上游名字放前面。
+ */
+export const BIN_STEMS =
+  process.platform === "win32" ? ["wb2api", "workbuddy2api"] : ["wb2api", "workbuddy2api"];
+
+/** 当前平台的候选文件名（Windows 上还要考虑 .cmd / .bat 包装器） */
+function binNames() {
+  const out = [];
+  for (const stem of BIN_STEMS) {
+    out.push(process.platform === "win32" ? `${stem}.exe` : stem);
+    if (process.platform === "win32") out.push(`${stem}.cmd`, `${stem}.bat`);
+  }
+  return out;
+}
+
+/** 报错文案里用的名字（只说第一个，避免把用户绕晕） */
+const BIN_NAME = process.platform === "win32" ? `${BIN_STEMS[0]}.exe` : BIN_STEMS[0];
 
 /** 启动超时。Go 二进制冷启动通常 1~3 秒，30 秒是给杀毒软件扫描留的余量。 */
 const START_TIMEOUT_MS = 30_000;
@@ -128,13 +151,27 @@ function whichBin(names) {
   return "";
 }
 
-/** Windows 上用户手动解压后最可能放的两三个位置，不作为主路径，只作兜底 */
+/** Windows 上用户手动解压后最可能放的位置，不作为主路径，只作兜底 */
 function guessDirs() {
   const out = [];
   const home = process.env.USERPROFILE || process.env.HOME || "";
   const localApp = process.env.LOCALAPPDATA || "";
-  if (localApp) out.push(path.join(localApp, "Programs", "workbuddy2api"), path.join(localApp, "workbuddy2api"));
-  if (home) out.push(path.join(home, "workbuddy2api"), path.join(home, "Downloads", "workbuddy2api"));
+  if (localApp) {
+    out.push(
+      path.join(localApp, "Programs", "wb2api"),
+      path.join(localApp, "wb2api"),
+      path.join(localApp, "Programs", "workbuddy2api"),
+      path.join(localApp, "workbuddy2api"),
+    );
+  }
+  if (home) {
+    out.push(
+      path.join(home, "wb2api"),
+      path.join(home, "workbuddy2api"),
+      path.join(home, "Downloads", "wb2api"),
+      path.join(home, "Downloads", "workbuddy2api"),
+    );
+  }
   return out;
 }
 
@@ -151,9 +188,7 @@ function guessDirs() {
  */
 export function findBinary(options = {}) {
   const tried = [];
-  const names = process.platform === "win32"
-    ? ["workbuddy2api.exe", "workbuddy2api.cmd", "workbuddy2api.bat"]
-    : ["workbuddy2api"];
+  const names = binNames();
 
   const explicit = str(options.binaryPath);
   if (explicit) {

@@ -5,3 +5,11 @@ bridge/**  text eol=lf
 tools/**   text eol=lf
 docs/**    text eol=lf
 .github/** text eol=lf
+
+# ⚠️ 二进制必须显式声明 -text，否则会被上面那条 bridge/** 当文本做换行转换，
+# 检出/提交一次就损坏一次（exe 直接跑不起来）。
+# 规则顺序有意义：git 取**最后一条匹配**的属性，所以这段必须写在 bridge/** 之后。
+bridge/bin/**  binary
+*.exe          binary
+*.zip          binary
+*.tar.gz       binary

@@ -7,7 +7,10 @@
   "license": "MIT",
   "scripts": {
     "test": "node tools/test-managed.mjs",
-    "test:hooks": "node ../tools/test-hooks.mjs"
+    "test:hooks": "node ../tools/test-hooks.mjs",
+    "sync": "node tools/sync-binary.mjs --sync",
+    "sync:check": "node tools/sync-binary.mjs --check",
+    "sync:all": "node tools/sync-binary.mjs --sync --platform windows-amd64 && node tools/sync-binary.mjs --sync --platform linux-amd64 && node tools/sync-binary.mjs --sync --platform darwin-arm64"
   },
   "magpie": {
     "name": "WorkBuddy 桥接",

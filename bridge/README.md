@@ -116,17 +116,40 @@ workbuddy-bridge/
 
 ## 4. 安装与使用
 
-### 4.1 托管模式（推荐，点一下就自动起网关）
+### 4.0 二进制已经打包在插件里了
 
-插件**只检测已有二进制，不下载、不安装**。把 `workbuddy2api` 放好一处即可：
+**你不需要自己去下载。** 仓库的 `bridge/bin/` 里放着上游 release 的网关二进制
+（Windows 的 `wb2api.exe`），跟着插件一起分发 —— `magpie plugin add` 完就能直接用。
 
 ```bash
-# 任选一种放法
-#   a) 丢进插件目录（跟着插件走，跨平台最省心）
-#      <插件目录>/bin/workbuddy2api.exe        (Windows)
-#      <插件目录>/bin/workbuddy2api            (Linux/macOS)
-#   b) 放进 PATH
-#   c) 在插件设置里填 binaryPath 绝对路径
+ls bridge/bin/
+# wb2api.exe        16MB   上游 v2026.12.19.1002（windows-amd64）
+# manifest.json           它的来源、sha256、同步时间
+```
+
+同步与更新：
+
+```bash
+node bridge/tools/sync-binary.mjs            # 看看上游有没有新版（只读）
+node bridge/tools/sync-binary.mjs --sync     # 有新版就下载替换
+```
+
+或者干脆不管它 —— `.github/workflows/sync-binary.yml` 每天自动检查，
+上游发新 release 就自动拉下来提交进 `bridge/bin/`。你 `magpie plugin update`
+之后拿到的就是新的。
+
+> 二进制名是 **`wb2api.exe`**（上游资产 `wb2api-panel-<ver>-<os>-<arch>.zip`
+> 解压后的名字），不是 `workbuddy2api.exe`。插件两个名字都认。
+
+### 4.1 托管模式（推荐，点一下就自动起网关）
+
+二进制已随插件分发，通常什么都不用做。如果你想用自己的那份：
+
+```bash
+# 任选一种放法（优先级从高到低）
+#   a) 插件设置里填 binaryPath 绝对路径
+#   b) <插件目录>/bin/wb2api.exe（默认就是这里）
+#   c) 放进 PATH
 ```
 
 然后：
@@ -144,6 +167,10 @@ magpie plugin add github:520042/magpie-workbuddy-panel/bridge
 
 退出 Magpie 时插件会 `taskkill /T` 把自己的那份收掉；如果是**你自己先起的**网关，
 插件只 attach、不接管，退出时也不动它。
+
+> **首次装完模型列表可能是 0 个**，这是正常的：网关没有任何 WorkBuddy 账号时
+> `/v1/models` 返回 `{"data":[],"object":"list"}`（已实测确认）。
+> 在面板里加一个账号，回 Magpie 点「刷新积分」，模型就出来了。
 
 ### 4.2 手动模式（网关在别处，或你不想让插件管进程）
 
