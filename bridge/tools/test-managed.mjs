@@ -17,7 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { getManagedRuntime, findBinary, probe, BIN_STEMS } from "../managed.mjs";
+import { getManagedRuntime, findBinary, probe, BIN_STEMS, bundledNames } from "../managed.mjs";
+import { diskNameFor, binNameFor } from "./sync-binary.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -312,7 +313,7 @@ async function main() {
   console.log("\n=== 8. 自带二进制能被 findBinary 认出来 ===");
   // 跨平台提醒：仓库里只会为本平台同步二进制。别的平台跑 CI 时找不到
   // 是正常的（`magpie plugin add` 只给当前平台用），所以跳过而不是失败。
-  const bundledName = BIN_STEMS[0] + (process.platform === "win32" ? ".exe" : "");
+  const bundledName = bundledNames()[0];
   if (!fs.existsSync(path.join(binDir, bundledName))) {
     console.log(`  SKIP  本平台（${process.platform}）的 ${bundledName} 还没同步进 bridge/bin/`);
     console.log(`        如需纳入：node bridge/tools/sync-binary.mjs --sync`);
@@ -325,7 +326,50 @@ async function main() {
       path.basename(found.path || "") === bundledName,
       path.basename(found.path || ""),
     );
+
+    // 文件头必须和本平台的可执行格式一致。
+    // 这条是给「linux 和 darwin 上游二进制同名、落盘撞名」那个坑留的回归测试：
+    // 当时仓库里的 wb2api 是 Mach-O，manifest 却记成 linux 的 ELF。
+    const head = [...fs.readFileSync(found.path).subarray(0, 4)];
+    const sig = {
+      MZ: [0x4d, 0x5a],
+      ELF: [0x7f, 0x45, 0x4c, 0x46],
+      MachO: [0xcf, 0xfa, 0xed, 0xfe],
+    };
+    const isWin = head[0] === sig.MZ[0] && head[1] === sig.MZ[1];
+    const isElf = sig.ELF.every((b, i) => head[i] === b);
+    const isMach = sig.MachO.every((b, i) => head[i] === b);
+    const wantWin = process.platform === "win32";
+    const wantElf = process.platform === "linux";
+    const wantMach = process.platform === "darwin";
+    check(
+      `文件头是本平台格式（${wantWin ? "MZ" : wantElf ? "ELF" : "Mach-O"}）`,
+      (wantWin && isWin) || (wantElf && isElf) || (wantMach && isMach),
+      `实际 ${head.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`,
+    );
   }
+
+  console.log("\n=== 9. 二进制落盘名按平台唯一（防 linux/darwin 互相覆盖）===");
+  // 这是纯函数级校验，不需要文件存在：能跑在任何平台。
+  check("windows-amd64 用 .exe", diskNameFor("windows-amd64") === "wb2api.exe", diskNameFor("windows-amd64"));
+  check("linux-amd64 带平台后缀", diskNameFor("linux-amd64") === "wb2api-linux", diskNameFor("linux-amd64"));
+  check("darwin-arm64 带平台后缀", diskNameFor("darwin-arm64") === "wb2api-darwin", diskNameFor("darwin-arm64"));
+  check(
+    "linux 和 darwin 的落盘名不同（这就是防覆盖的关键）",
+    diskNameFor("linux-amd64") !== diskNameFor("darwin-arm64"),
+    `${diskNameFor("linux-amd64")} vs ${diskNameFor("darwin-arm64")}`,
+  );
+  check(
+    "所有已支持平台的落盘名互不重复",
+    new Set(["windows-amd64", "linux-amd64", "darwin-arm64"].map(diskNameFor)).size === 3,
+  );
+  check(
+    "zip 内名仍是上游原名（否则解不出来）",
+    binNameFor("windows-amd64") === "wb2api.exe" &&
+      binNameFor("linux-amd64") === "wb2api" &&
+      binNameFor("darwin-arm64") === "wb2api",
+    [binNameFor("windows-amd64"), binNameFor("linux-amd64"), binNameFor("darwin-arm64")].join(" / "),
+  );
 
   console.log(`\n=== 结果：${pass} 通过 / ${fail} 失败 ===`);
   process.exit(fail ? 1 : 0);

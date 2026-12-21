@@ -9,11 +9,26 @@ docs/**    text eol=lf
 # ⚠️ 二进制必须显式声明 -text，否则会被上面那条 bridge/** 当文本做换行转换，
 # 检出/提交一次就损坏一次（exe 直接跑不起来）。
 # 规则顺序有意义：git 取**最后一条匹配**的属性，所以这段必须写在 bridge/** 之后。
-bridge/bin/**  binary
-*.exe          binary
-*.zip          binary
-*.tar.gz       binary
+bridge/bin/**     binary
+*.exe             binary
+*.zip             binary
+*.tar.gz          binary
 
-# Git 不记「可执行位」以外的东西，但至少保证 Linux/macOS 那份被标成可执行，
-# 检出后能直接 chmod 到位（配合下面 release 里的 755）。
-bridge/bin/wb2api  binary
+# 三个平台的二进制**逐一点名**（bridge/bin/** 已经覆盖，这里是双保险：
+# 万一以后有人调整目录结构或写成 bridge/bin/*.exe 这类窄规则，点名的不受影响）。
+#
+# 为什么每个平台必须不同名：linux 和 darwin 在上游 zip 里都叫 wb2api，
+# 撞名会互相覆盖 —— 谁后写谁赢。2026-12-21 真踩过：仓库里的 wb2api
+# 是 Mach-O（darwin），manifest 却当它是 Linux 的 ELF，Linux 用户 clone
+# 下来执行就是 Exec format error。现在按平台分名：
+#   windows-amd64 → wb2api.exe
+#   linux-amd64   → wb2api-linux
+#   darwin-arm64  → wb2api-darwin
+bridge/bin/wb2api.exe     binary
+bridge/bin/wb2api-linux   binary
+bridge/bin/wb2api-darwin  binary
+
+# Git 不记「可执行位」以外的东西，但至少保证 Linux/macOS 那两份被标成可执行，
+# 检出后能直接 chmod 到位（配合 release 里给的 755）。
+# 注意：不要写 `bridge/bin/wb2api`（裸名）—— 那个文件已经不存在了，
+# 留着会让人误以为还有一份裸名二进制。

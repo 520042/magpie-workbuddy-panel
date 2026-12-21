@@ -54,16 +54,45 @@ const MANIFEST = path.join(BIN_DIR, "manifest.json");
  * 上游资产的命名规则：`wb2api-panel-<version>-<os>-<arch>.zip`
  * 实测 v2026.12.19.1002 的六个资产：darwin/linux/windows × amd64/arm64
  */
-function detectPlatform(arg) {
+export function detectPlatform(arg) {
   if (arg) return arg;
   const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
   const arch = process.arch === "arm64" ? "arm64" : "amd64";
   return `${os}-${arch}`;
 }
 
-/** 解压后二进制在上游叫这个名字（不是 workbuddy2api.exe，改名过） */
-function binNameFor(platform) {
+/**
+ * 二进制在**上游 zip 里**叫这个名字（不是 workbuddy2api.exe，上游改过名）。
+ * 注意这是「压缩包内的文件名」，不是「落到仓库里的文件名」——后者见 diskNameFor()。
+ */
+export function binNameFor(platform) {
   return platform.startsWith("windows") ? "wb2api.exe" : "wb2api";
+}
+
+/**
+ * 二进制在 `bridge/bin/` 里**落盘的文件名**。
+ *
+ * ⚠️ 这里必须按平台加后缀，不能让所有非 Windows 平台都叫 `wb2api`：
+ *   linux-amd64 和 darwin-arm64 在 zip 里同名（都是 `wb2api`），
+ *   若落到同一个路径，workflow 按 windows→linux→darwin 顺序跑，
+ *   最后写入的 darwin 会**覆盖** linux 那份，而 manifest 里 linux 记的还是
+ *   ELF 的 sha256 —— 于是 Ubuntu 上的完整性校验必挂，Linux 用户 clone
+ *   下来拿到的是 Mach-O，一执行就 `Exec format error`。
+ *   （2026-12-21 实测踩到：ee49d91 里的 bridge/bin/wb2api 魔数是 cffaedfe）
+ *
+ * 命名规则：
+ *   windows-*  → wb2api.exe        （Windows 必须要 .exe 才能双击/被 spawn 认出）
+ *   linux-*    → wb2api-linux      （无扩展名会与 darwin 撞名，加平台后缀）
+ *   darwin-*   → wb2api-darwin
+ *
+ * 兼容旧名：早期版本写过不带后缀的 `wb2api`，那边留了一份 `wb2api` 时
+ * 由 managed.mjs 的 legacy 候选兜住，这里不再生成。
+ */
+export function diskNameFor(platform) {
+  if (platform.startsWith("windows")) {
+    return platform === "windows-amd64" ? "wb2api.exe" : `wb2api-${platform.replace(/^windows-/, "")}.exe`;
+  }
+  return `wb2api-${platform.split("-")[0]}`; // wb2api-linux / wb2api-darwin
 }
 
 /* ────────────────────────── ZIP 解压（零依赖） ────────────────────────── */
@@ -281,7 +310,8 @@ export async function syncBinary({ mode = "check", platform, force = false, json
 
   const release = await ghJSON(API);
   const version = verOf(release.tag_name);
-  const binName = binNameFor(plat);
+  const zipEntry = binNameFor(plat);   // zip 里的名字
+  const diskName = diskNameFor(plat);  // 落到 bridge/bin/ 的名字
   const asset = (release.assets || []).find((a) => a.name.includes(plat) && a.name.endsWith(".zip"));
   if (!asset) {
     throw new Error(
@@ -290,7 +320,7 @@ export async function syncBinary({ mode = "check", platform, force = false, json
     );
   }
 
-  const dest = path.join(BIN_DIR, binName);
+  const dest = path.join(BIN_DIR, diskName);
   const manifest = readManifest();
   const localSha = fs.existsSync(dest) ? sha256File(dest) : "";
   const prev = manifest?.[plat];
@@ -322,10 +352,10 @@ export async function syncBinary({ mode = "check", platform, force = false, json
   out(`\n↓ 下载 ${asset.name}（${(asset.size / 1048576).toFixed(1)}MB）…`);
   const zip = await download(asset.browser_download_url, assetDigest, { proxy });
 
-  out(`↓ 解压 ${binName} …`);
-  const bin = extractFromZip(zip, binName);
+  out(`↓ 解压 ${zipEntry} …`);
+  const bin = extractFromZip(zip, zipEntry);
   if (bin.length < 1 << 20) {
-    throw new Error(`解出来的 ${binName} 只有 ${bin.length} 字节，明显不对，已中止`);
+    throw new Error(`解出来的 ${zipEntry} 只有 ${bin.length} 字节，明显不对，已中止`);
   }
   const newSha = crypto.createHash("sha256").update(bin).digest("hex");
 
@@ -341,6 +371,7 @@ export async function syncBinary({ mode = "check", platform, force = false, json
       version,
       tag: release.tag_name,
       sha256: newSha,
+      file: diskName,
       asset: asset.name,
       assetSha256: assetDigest || "",
       syncedAt: new Date().toISOString(),

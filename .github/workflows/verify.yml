@@ -59,10 +59,14 @@ jobs:
         run: node bridge/tools/test-managed.mjs
 
       - name: 自带二进制完整性
-        # bridge/bin/ 里放的是随插件分发上游二进制，最怕的两种情况：
+        # bridge/bin/ 里放的是随插件分发上游二进制，最怕的三种情况：
         #   ① 被 .gitattributes 当文本做了换行转换（exe 直接跑不起来）
         #   ② manifest 记的 sha256 和实际文件对不上（同步了一半/被手改）
-        # 这条就是盯这两个。
+        #   ③ **平台串了**：linux 和 darwin 的二进制上游同名，都叫 wb2api，
+        #      若落盘撞名，后写的会覆盖前面的（2026-12-21 真踩过：
+        #      bridge/bin/wb2api 是 Mach-O，但 manifest 说它是 linux 的 ELF，
+        #      Linux 用户 clone 下来一执行就是 Exec format error）
+        # 所以这里除了 sha256，还要看**文件头魔数**是否和平台一致。
         shell: bash
         run: |
           if [ ! -f bridge/bin/manifest.json ]; then
@@ -73,17 +77,36 @@ jobs:
             const fs = require("fs"), path = require("path"), crypto = require("crypto");
             const dir = "bridge/bin";
             const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+
+            // 平台 → 期望的魔数（前 4 字节）
+            const MAGIC = {
+              windows: [[0x4d, 0x5a]],                          // MZ
+              linux:   [[0x7f, 0x45, 0x4c, 0x46]],              // \x7fELF
+              darwin:  [[0xcf, 0xfa, 0xed, 0xfe],               // Mach-O LE
+                        [0xce, 0xfa, 0xed, 0xfe],               // Mach-O 32 LE
+                        [0xca, 0xfe, 0xba, 0xbe]],              // universal/fat
+            };
+
             let bad = 0, checked = 0;
             for (const [plat, info] of Object.entries(m)) {
-              const name = plat.startsWith("windows") ? "wb2api.exe" : "wb2api";
+              // manifest 里显式记了文件名就用它（新版）；老 manifest 没这个字段时按平台推
+              const name = info.file || (plat.startsWith("windows") ? "wb2api.exe" : `wb2api-${plat.split("-")[0]}`);
               const p = path.join(dir, name);
               if (!fs.existsSync(p)) {
-                console.log(`· ${plat}: 未入库（本平台没同步过，可接受）`);
+                console.log(`· ${plat}: ${name} 未入库（可接受，别的平台按需补）`);
                 continue;
               }
               const size = fs.statSync(p).size;
-              const sha = crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+              const buf = fs.readFileSync(p);
+              const sha = crypto.createHash("sha256").update(buf).digest("hex");
               checked++;
+
+              const os = plat.split("-")[0];
+              const head = [...buf.subarray(0, 4)];
+              const okMagic = (MAGIC[os] || []).some((sig) =>
+                sig.every((b, i) => head[i] === b),
+              );
+
               if (sha !== info.sha256) {
                 console.error(`✗ ${name} sha256 不符！`);
                 console.error(`   manifest ${info.sha256}`);
@@ -93,8 +116,13 @@ jobs:
               } else if (size < (1 << 20)) {
                 console.error(`✗ ${name} 只有 ${size} 字节，不像是真二进制`);
                 bad++;
+              } else if (!okMagic) {
+                console.error(`✗ ${name} 文件头是 [${head.map((b) => b.toString(16).padStart(2, "0")).join(" ")}]，`);
+                console.error(`   但不是 ${os} 的可执行格式 —— 平台串了！`);
+                console.error(`   （linux 和 darwin 上游二进制同名 wb2api，落盘必须加平台后缀，见 sync-binary.mjs 的 diskNameFor）`);
+                bad++;
               } else {
-                console.log(`✓ ${name} ${(size / 1048576).toFixed(1)}MB  sha256 ${sha.slice(0, 16)}…  版本 ${info.version}`);
+                console.log(`✓ ${name} ${(size / 1048576).toFixed(1)}MB  sha256 ${sha.slice(0, 16)}…  版本 ${info.version}  格式 ${os}`);
               }
             }
             if (bad) process.exit(1);

@@ -43,24 +43,57 @@ const SERVICE_NAME = "workbuddy2api";
  * 解开后二进制叫 **`wb2api.exe`** —— 不是 `workbuddy2api.exe`。
  * （2026-12-21 实测 v2026.12.19.1002：zip 内只有 README.md / wb2api.exe / config.example.json）
  *
- * 两个名字都认：早期自己 `go build` 出来的人可能重命名成 workbuddy2api，
+ * 三个名字都认：早期自己 `go build` 出来的人可能重命名成 workbuddy2api，
  * 而上游发版产物固定是 wb2api。顺序上把上游名字放前面。
  */
 export const BIN_STEMS =
   process.platform === "win32" ? ["wb2api", "workbuddy2api"] : ["wb2api", "workbuddy2api"];
 
+/**
+ * 插件 bin/ 目录里**本平台**二进制的文件名，按优先级排列。
+ *
+ * ⚠️ 为什么不是简单地 `wb2api`：
+ *   linux 和 darwin 的二进制在上游 zip 里同名（都叫 `wb2api`），
+ *   如果都落成 `bridge/bin/wb2api`，谁后写谁覆盖 —— darwin 的 Mach-O
+ *   会把 linux 的 ELF 顶掉，Linux 用户 clone 下来执行就 `Exec format error`。
+ *   （2026-12-21 实测踩到，见 sync-binary.mjs 的 diskNameFor 注释）
+ *
+ * 所以现在每个平台一个唯一文件名：
+ *   windows-amd64 → wb2api.exe
+ *   linux-amd64   → wb2api-linux
+ *   darwin-arm64  → wb2api-darwin
+ *
+ * 旧名字（裸 `wb2api` / `wb2api.exe`）作为兜底放在最后：
+ * 已经同步过早期版本的工作副本还能直接用，不用强制重下。
+ */
+export function bundledNames() {
+  const out = [];
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "darwin" : "linux";
+  const arch = process.arch === "arm64" ? "arm64" : "amd64";
+
+  // ① 本平台的唯一名（sync-binary.mjs 的落盘名，和它必须完全一致）
+  if (os === "windows" && arch === "amd64") out.push("wb2api.exe");
+  else out.push(`wb2api-${os}${os === "windows" ? ext : ""}`);
+
+  // ② 上游原名（老版本同步方式留下的，或用户手动解压放进来）
+  for (const stem of BIN_STEMS) out.push(`${stem}${ext}`);
+
+  return [...new Set(out)];
+}
+
 /** 当前平台的候选文件名（Windows 上还要考虑 .cmd / .bat 包装器） */
 function binNames() {
-  const out = [];
-  for (const stem of BIN_STEMS) {
-    out.push(process.platform === "win32" ? `${stem}.exe` : stem);
-    if (process.platform === "win32") out.push(`${stem}.cmd`, `${stem}.bat`);
+  const out = [...bundledNames()];
+  if (process.platform === "win32") {
+    // PATH / 常见安装目录里可能只有 npm 风格的 .cmd 包装器
+    for (const stem of BIN_STEMS) out.push(`${stem}.cmd`, `${stem}.bat`);
   }
-  return out;
+  return [...new Set(out)];
 }
 
 /** 报错文案里用的名字（只说第一个，避免把用户绕晕） */
-const BIN_NAME = process.platform === "win32" ? `${BIN_STEMS[0]}.exe` : BIN_STEMS[0];
+const BIN_NAME = bundledNames()[0];
 
 /** 启动超时。Go 二进制冷启动通常 1~3 秒，30 秒是给杀毒软件扫描留的余量。 */
 const START_TIMEOUT_MS = 30_000;

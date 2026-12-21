@@ -118,21 +118,33 @@ workbuddy-bridge/
 
 ### 4.0 二进制已经打包在插件里了
 
-**你不需要自己去下载。** 仓库的 `bridge/bin/` 里放着上游 release 的网关二进制
-（Windows 的 `wb2api.exe`），跟着插件一起分发 —— `magpie plugin add` 完就能直接用。
+**你不需要自己去下载。** 仓库的 `bridge/bin/` 里放着上游 release 的网关二进制，
+跟着插件一起分发 —— `magpie plugin add` 完就能直接用。
 
 ```bash
 ls bridge/bin/
-# wb2api.exe        16MB   上游 v2026.12.19.1002（windows-amd64）
-# wb2api            16MB   上游 v2026.12.19.1002（linux-amd64）
-# manifest.json           版本 / sha256 / 来源 release / 同步时间
+# wb2api.exe        16MB   上游 v2026.12.19.1002（windows-amd64，PE/MZ）
+# wb2api-linux      16MB   上游 v2026.12.19.1002（linux-amd64，ELF）
+# wb2api-darwin     15MB   上游 v2026.12.19.1002（darwin-arm64，Mach-O）
+# manifest.json           版本 / sha256 / 文件名 / 来源 release / 同步时间
 ```
 
-目前入库了 **windows-amd64** 和 **linux-amd64** 两个平台。
-macOS 需要的话自己跑一句：
+> **⚠️ 为什么三个平台的二进制名字不一样**（而不是都叫 `wb2api`）
+>
+> 上游 zip 里 Linux 和 macOS 的二进制**都叫 `wb2api`**。如果都落成
+> `bridge/bin/wb2api`，谁后写谁覆盖 —— 这是真踩过的坑：定时任务按
+> windows → linux → darwin 的顺序跑，最后 darwin 的 Mach-O 顶掉了
+> linux 的 ELF，而 `manifest.json` 里 linux 记的还是 ELF 的 sha256。
+> 结果就是 Linux 用户 clone 下来执行直接 `Exec format error`。
+>
+> 所以现在按平台分名，`sync-binary.mjs` 的 `diskNameFor()` 是唯一来源，
+> `managed.mjs` 按同样的规则去 `bin/` 里挑，`verify.yml` 还会校验
+> **文件头魔数**是否与平台匹配（MZ / ELF / Mach-O），串了直接 CI 报错。
+
+三个平台都已入库。如果上游只发了部分平台、或你想补别的架构：
 
 ```bash
-node bridge/tools/sync-binary.mjs --sync --platform darwin-arm64   # 或 darwin-amd64
+node bridge/tools/sync-binary.mjs --sync --platform darwin-amd64   # 举例
 ```
 
 同步与更新：
@@ -146,7 +158,7 @@ node bridge/tools/sync-binary.mjs --sync     # 有新版就下载替换
 上游发新 release 就自动拉下来提交进 `bridge/bin/`。你 `magpie plugin update`
 之后拿到的就是新的。
 
-> **注意**：只入库了当前需要的平台。CI 在别的平台跑测试时会
+> **注意**：如果某个平台没入库，CI 在它上面跑测试时会
 > `SKIP` 掉「自带二进制」相关断言（不算失败），因为 `magpie plugin add`
 > 只会给当前平台用。
 
