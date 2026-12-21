@@ -1,20 +1,28 @@
 {
   "name": "magpie-workbuddy-bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "./index.mjs",
-  "description": "把本机 workbuddy2api 网关桥接为 Magpie 供应商（含积分总览）",
+  "description": "把本机 workbuddy2api 网关桥接为 Magpie 供应商（含积分总览与自动拉起）",
   "license": "MIT",
+  "scripts": {
+    "test": "node tools/test-managed.mjs",
+    "test:hooks": "node ../tools/test-hooks.mjs"
+  },
   "magpie": {
     "name": "WorkBuddy 桥接",
     "summary": {
-      "zh": "桥接本机 workbuddy2api：模型接入 + 积分总览。原项目保持独立，可自行升级。",
-      "en": "Bridge a local workbuddy2api gateway into Magpie with credit overview."
+      "zh": "桥接本机 workbuddy2api：点一下自动拉起网关，模型接入 + 积分总览。原项目保持独立，可自行升级。",
+      "en": "Bridge a local workbuddy2api gateway: one click starts it, then models and credits into Magpie."
     },
     "maxConcurrency": 3,
     "options": {
+      "autoStart": true,
+      "binaryPath": "",
+      "dataDir": "",
+      "port": 0,
       "baseURL": "http://127.0.0.1:7863",
-      "apiKey": "test_key",
+      "apiKey": "",
       "creditRefreshSec": 300
     }
   }

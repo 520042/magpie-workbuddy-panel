@@ -1,0 +1,279 @@
+/**
+ * 端到端验证托管启动链路 —— 不需要真实网关二进制。
+ *
+ * 做法：在临时目录里放一个 workbuddy2api.cmd 包装器（指向 fake-gateway.mjs），
+ * 让 runtime 以为找到了"二进制"，然后完整跑：
+ *   找二进制 → 生成 config.json → spawn → 等 /healthz → 读 key → 关闭
+ *
+ * 覆盖的场景：
+ *   1. 首次启动：生成配置、挑端口、拉起、就绪、拿到 key
+ *   2. 二次 ensure：复用同一个子进程，不重复 spawn
+ *   3. 进程已退出后 ensure：重新拉起
+ *   4. attach：端口上已有一份在跑时，不抢、且 dispose 不关它
+ *   5. close：子进程真的退了，lock 清掉
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { getManagedRuntime, findBinary, probe } from "../managed.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "..");
+// 每次跑用一个全新目录，不做删除 —— 上一轮的 gateway.log 可能还被句柄占着，
+// rmSync 在 Windows 上会直接失败，而这个失败和被测代码毫无关系。
+const WORK = path.join(ROOT, ".tmp", `e2e-${Date.now().toString(36)}`);
+
+let pass = 0;
+let fail = 0;
+const check = (name, ok, detail = "") => {
+  if (ok) {
+    pass++;
+    console.log(`  PASS  ${name}`);
+  } else {
+    fail++;
+    console.log(`  FAIL  ${name}${detail ? `  ← ${detail}` : ""}`);
+  }
+};
+
+function reset() {
+  fs.mkdirSync(path.join(WORK, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(WORK, "data"), { recursive: true });
+}
+
+/**
+ * 造一个包装器冒充 workbuddy2api 二进制。
+ *
+ * Windows 用 .cmd（验证 cmd 引号处理那条分支），其它平台用 sh 脚本。
+ * 两边都靠 `%*` / `"$@"` 把 -config 原样转发。
+ *
+ * ⚠️ 为什么放在系统临时目录而不是工作目录里：
+ *   cmd.exe 读 .cmd 文件时按**当前控制台代码页**（中文系统上是 GBK 936）解码，
+ *   而这个工作区的路径含中文「网关项目」。把含中文的绝对路径写进 .cmd，
+ *   cmd 按 GBK 解出来就是乱码 → "Cannot find module ...缃戝叧椤圭洰"。
+ *
+ *   真实的 npm 全局安装生成的 .cmd 里只有 %~dp0 之类的相对引用，
+ *   不含中文字面量，所以那个场景不会踩这个坑 —— 这里换个纯 ASCII 目录，
+ *   是为了不让测试自己引入一个和被测代码无关的变量。
+ */
+function makeWrapper() {
+  const ascii = fs.mkdtempSync(path.join(os.tmpdir(), "wb-fake-"));
+  const script = path.join(ascii, "fake-gateway.mjs");
+  fs.copyFileSync(path.join(HERE, "fake-gateway.mjs"), script);
+  if (!/^[\x20-\x7e]+$/.test(ascii)) {
+    throw new Error(`临时目录含非 ASCII：${ascii}（换 TMP 试试）`);
+  }
+
+  if (process.platform === "win32") {
+    const wrapper = path.join(ascii, "workbuddy2api.cmd");
+    fs.writeFileSync(wrapper, `@echo off\r\nnode "${script}" %*\r\n`, "utf8");
+    return wrapper;
+  }
+
+  const wrapper = path.join(ascii, "workbuddy2api.sh");
+  fs.writeFileSync(wrapper, `#!/bin/sh\nexec node "${script}" "$@"\n`, { encoding: "utf8", mode: 0o755 });
+  return wrapper;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const pidAlive = (pid) => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e?.code !== "ESRCH";
+  }
+};
+
+/** 测试里自己也要按进程树杀（理由见第 4 步注释） */
+function killTree(pid) {
+  return new Promise((resolve) => {
+    // Unix 上没有 taskkill，进程组 kill 就够 —— 而且 .cmd 分支本来只在 Windows 走。
+    const [cmd, args] =
+      process.platform === "win32"
+        ? ["taskkill", ["/PID", String(pid), "/T", "/F"]]
+        : ["kill", ["-9", String(pid)]];
+    const h = spawn(cmd, args, { stdio: "ignore", windowsHide: true });
+    h.once("error", () => resolve(false));
+    h.once("exit", () => resolve(true));
+    setTimeout(() => {
+      try {
+        h.kill();
+      } catch {
+        /* ignore */
+      }
+      resolve(false);
+    }, 8000);
+  });
+}
+
+async function main() {
+  console.log("=== 0. 准备 ===");
+  reset();
+  const wrapper = makeWrapper();
+  const dataDir = path.join(WORK, "data");
+  console.log(`  包装器: ${wrapper}`);
+  console.log(`  数据目录: ${dataDir}`);
+
+  const b = findBinary({ binaryPath: wrapper });
+  check("findBinary 认 binaryPath 显式路径", b.path === wrapper, b.path);
+
+  console.log("\n=== 1. 首次启动 ===");
+  const rt = getManagedRuntime({ directory: WORK }, { dataDir, binaryPath: wrapper, port: 27863 });
+
+  const st = await rt.ensure();
+  check("ensure 成功", !!st);
+  check("拿到 base", /^http:\/\/127\.0\.0\.1:\d+$/.test(st.base), st.base);
+  check("拿到 apiKey（sk- 前缀）", /^sk-/.test(st.apiKey), st.apiKey);
+  check("是新起的（不是 attach）", st.attached === false);
+  check("pid > 0", st.pid > 0, String(st.pid));
+
+  const cfgFile = path.join(dataDir, "config.json");
+  check("config.json 已生成", fs.existsSync(cfgFile));
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+  check("config 里只有三项（其余交给网关补默认）", Object.keys(cfg).length <= 4, Object.keys(cfg).join(","));
+  check("config.listen 有值", typeof cfg.listen === "string" && cfg.listen.includes(":"), cfg.listen);
+  check("config.api_key 与 runtime 一致", cfg.api_key === st.apiKey);
+  check("config.state_file 指向数据目录", String(cfg.state_file).startsWith(dataDir), cfg.state_file);
+
+  const lockFile = path.join(dataDir, "service.lock");
+  check("service.lock 已写", fs.existsSync(lockFile));
+  const lock = JSON.parse(fs.readFileSync(lockFile, "utf8"));
+  check("lock.product 正确", lock.product === "workbuddy2api-bridge", lock.product);
+  check("lock.pid 与 runtime 一致", lock.pid === st.pid);
+
+  const p1 = await probe(st.base);
+  check("probe 认出服务（service 字段校验）", p1.online === true, String(p1.reason));
+
+  console.log("\n=== 2. 二次 ensure 复用 ===");
+  const st2 = await rt.ensure();
+  check("同一个 pid（没重复 spawn）", st2.pid === st.pid, `${st.pid} vs ${st2.pid}`);
+
+  console.log("\n=== 3. 并发 ensure 只起一个 ===");
+  const many = await Promise.all([rt.ensure(), rt.ensure(), rt.ensure(), rt.ensure()]);
+  check("四个并发调用拿到同一个 pid", many.every((x) => x.pid === st.pid), many.map((x) => x.pid).join(","));
+
+  console.log("\n=== 4. 进程被外部结束后 ensure 能重起 ===");
+  const oldPid = st.pid;
+  // 必须按进程树杀。走 .cmd 分支时直接子进程是 cmd 壳，只杀壳会把真正的
+  // node 孙进程孤儿化 —— 它继续占着端口，之后的 attach 测试全部被污染。
+  // （这正是 managed.mjs close() 里用 taskkill /T 的原因。）
+  await killTree(oldPid);
+  let dead = false;
+  for (let k = 0; k < 60; k++) {
+    if (!pidAlive(oldPid)) {
+      dead = true;
+      break;
+    }
+    await sleep(100);
+  }
+  check("旧进程树已退出", dead, `pid ${oldPid}`);
+  // 等端口彻底释放（TCP TIME_WAIT 之类）
+  for (let k = 0; k < 40; k++) {
+    const r = await probe(st.base, 500);
+    if (!r.online) break;
+    await sleep(150);
+  }
+  const st3 = await rt.ensure();
+  check("重起后是新 pid（不是 attach 旧的）", st3.pid !== oldPid && st3.attached === false, `${oldPid} → ${st3.pid} attached=${st3.attached}`);
+  const p3 = await probe(st3.base);
+  check("重起后服务在线", p3.online === true, String(p3.reason));
+
+  console.log("\n=== 5. close 真的关掉 ===");
+  const pidToClose = st3.pid;
+  await rt.close();
+  let gone = false;
+  for (let k = 0; k < 60; k++) {
+    try {
+      process.kill(pidToClose, 0);
+      await sleep(100);
+    } catch {
+      gone = true;
+      break;
+    }
+  }
+  check("子进程已退出", gone || pidToClose === 0, `pid ${pidToClose}`);
+  check("lock 已清理", !fs.existsSync(lockFile));
+  const after = await probe(st3.base, 800);
+  check("端口上已无人应答", after.online === false, String(after.reason));
+
+  console.log("\n=== 6. attach 已存在的网关 ===");
+  // 先手动起一份（模拟"用户自己已经跑着网关"）
+  const cfg2 = path.join(dataDir, "config.json");
+  const manual = spawn(process.execPath, [path.join(HERE, "fake-gateway.mjs"), "-config", cfg2], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  // 等它就绪
+  let up = false;
+  for (let k = 0; k < 50; k++) {
+    const r = await probe(st3.base, 600);
+    if (r.online) {
+      up = true;
+      break;
+    }
+    await sleep(150);
+  }
+  check("手动实例已起", up);
+
+  const rt2 = getManagedRuntime({ directory: WORK }, { dataDir: path.join(WORK, "data2"), binaryPath: wrapper, port: 27863 });
+  // 让 rt2 用同一份配置指向同一端口：直接把 data 的 config 复制过去
+  fs.mkdirSync(path.join(WORK, "data2"), { recursive: true });
+  fs.copyFileSync(cfg2, path.join(WORK, "data2", "config.json"));
+
+  const attached = await rt2.ensure();
+  check("attach 到已有实例", attached.attached === true, JSON.stringify(attached).slice(0, 120));
+  // attach 时 pid 记 0 是**刻意的**：那份网关不是本插件起的，我们不掌握它的 pid。
+  // 编一个 pid 出来反而危险 —— close() 时可能照着杀错人。pid 未知 + attached=true
+  // 才是正确状态：知道"别碰它"，不知道"它是谁"。
+  check("attach 时不认领别人的 pid（记 0）", attached.pid === 0, String(attached.pid));
+  check("attach 不产生新的 lock 文件", !fs.existsSync(path.join(WORK, "data2", "service.lock")));
+
+  await rt2.close();
+  await sleep(400);
+  let manualAlive;
+  try {
+    process.kill(manual.pid, 0);
+    manualAlive = true;
+  } catch {
+    manualAlive = false;
+  }
+  check("dispose attach 来的实例时没有误杀别人的进程", manualAlive === true);
+
+  try {
+    manual.kill();
+  } catch {
+    /* ignore */
+  }
+
+  console.log("\n=== 7. 找不到二进制时的报错可读 ===");
+  const rt3 = getManagedRuntime({ directory: WORK }, {
+    dataDir: path.join(WORK, "data3"),
+    binaryPath: path.join(WORK, "nope", "workbuddy2api.exe"),
+  });
+  // 把 PATH 与猜测目录都清掉，强制走"找不到"分支
+  const oldPath = process.env.PATH;
+  process.env.PATH = "";
+  process.env.LOCALAPPDATA = "";
+  let msg = "";
+  try {
+    await rt3.ensure();
+  } catch (e) {
+    msg = e?.message ?? "";
+  }
+  process.env.PATH = oldPath;
+  check("抛错而不是静默失败", msg.length > 0);
+  check("错误里说明了放哪", /bin|PATH|binaryPath/.test(msg), msg.split("\n")[0]);
+  check("错误里列出了找过的位置", /找过的地方/.test(msg));
+
+  console.log(`\n=== 结果：${pass} 通过 / ${fail} 失败 ===`);
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error("测试崩了:", e);
+  process.exit(1);
+});

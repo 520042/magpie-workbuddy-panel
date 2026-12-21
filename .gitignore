@@ -9,3 +9,18 @@ drift.json
 drift.md
 pr-body.md
 issue-body.md
+
+# 只读参考副本：三方上游源码，本地占位供人工查代码，不进版本库
+upstream/
+
+# 托管启动的测试产物与用户放二进制的地方
+#   bridge/bin/   用户自己把 workbuddy2api 二进制丢进去（属于本机环境，不进库）
+#   bridge/.tmp/  端到端测试的工作目录（每次跑新建，不清理旧目录）
+bridge/bin/
+bridge/.tmp/
+.tmp/
+
+# 本地敏感物：账号凭据、积分快照、控制台 token
+*.auth.json
+*.token.json
+credits.json
