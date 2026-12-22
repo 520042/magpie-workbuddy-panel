@@ -1,3 +1,13 @@
+> **⚠️ 本仓库已停止维护（2026-12-22）**
+>
+> 重写协议版已弃用；两个桥接插件拆到独立仓库：
+> - workbuddy2api 桥接：https://github.com/520042/magpie-workbuddy2api-bridge
+> - MiraiHub 桥接：https://github.com/520042/magpie-miraihub-bridge
+>
+> 本仓库仅作历史归档保留。
+
+---
+
 # magpie-workbuddy-panel
 
 WorkBuddy 的 magpie 插件仓库，含**两套并列实现**：
